@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>3D Offroad Mobile</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #87CEEB; font-family: sans-serif; }
+    #hud {
+      position: fixed; top: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,0.6);
+    }
+    .badge {
+      background: rgba(0,0,0,0.45); padding: 8px 14px; border-radius: 10px;
+      font-size: 16px; font-weight: bold; backdrop-filter: blur(4px);
+    }
+    #controls {
+      position: fixed; bottom: 20px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      z-index: 20; pointer-events: none;
+    }
+    .ctrl-group { display: flex; gap: 12px; pointer-events: auto; }
+    .btn {
+      width: 68px; height: 68px; border-radius: 50%;
+      background: rgba(255,255,255,0.22); border: 2px solid rgba(255,255,255,0.55);
+      color: #fff; font-size: 26px; font-weight: bold;
+      display: flex; align-items: center; justify-content: center;
+      backdrop-filter: blur(4px); touch-action: none;
+    }
+    .btn:active, .btn.active { background: rgba(255,255,255,0.5); transform: scale(0.95); }
+    .btn-gas { background: rgba(46,204,113,0.4); border-color: #2ecc71; width: 76px; height: 76px; font-size: 15px; }
+    .btn-brake { background: rgba(231,76,60,0.4); border-color: #e74c3c; width: 64px; height: 64px; font-size: 14px; }
+    #cam-btn {
+      position: fixed; top: 12px; right: 12px; z-index: 25;
+      background: rgba(0,0,0,0.5); color: #fff; border: 1px solid rgba(255,255,255,0.4);
+      padding: 8px 12px; border-radius: 8px; font-size: 14px; font-weight: bold;
+    }
+    #msg {
+      position: fixed; top: 45%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.75); color: #fff; padding: 18px 28px; border-radius: 14px;
+      font-size: 20px; font-weight: bold; display: none; z-index: 30; text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="badge">
+    <div id="speed">0 km/s</div>
+    <div id="surface" style="font-size:12px; color:#f1c40f;">Yo‘l: Asfalt</div>
+  </div>
+</div>
+<button id="cam-btn">🎥 Kamera</button>
+<div id="msg">To‘qnashuv! Qayta tiklanmoqda...</div>
+
+<div id="controls">
+  <div class="ctrl-group">
+    <div class="btn" id="left">◀</div>
+    <div class="btn" id="right">▶</div>
+  </div>
+  <div class="ctrl-group" style="align-items:center;">
+    <div class="btn btn-brake" id="brake">TORMOZ</div>
+    <div class="btn btn-gas" id="gas">GAZ</div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 40, 220);
+
+  const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 300);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+  document.body.appendChild(renderer.domElement);
+
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0x556b2f, 0.9);
+  scene.add(hemiLight);
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(30, 60, 20);
+  scene.add(dirLight);
+
+  // Yo'l va relyef bo'laklari (cheksiz aylanadigan)
+  const ROAD_WIDTH = 14;
+  const SEG_LEN = 40;
+  const NUM_SEGS = 8;
+  const segments = [];
+  const surfaceTypes = [
+    { name: "Asfalt", color: 0x33363b, ground: 0x3d7a37 },
+    { name: "Tuproq yo‘l", color: 0x8b6b43, ground: 0x6b8e23 },
+    { name: "Qumloq / Offroad", color: 0xc2a36b, ground: 0xb89c5a }
+  ];
+
+  function createSegment(zPos, index) {
+    const group = new THREE.Group();
+    const sType = surfaceTypes[Math.floor(index / 3) % surfaceTypes.length];
+    group.userData = { surface: sType.name };
+
+    // Asosiy yer
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(140, SEG_LEN),
+      new THREE.MeshStandardMaterial({ color: sType.ground, roughness: 1 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    group.add(ground);
+
+    // Yo'l qoplamasi
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(ROAD_WIDTH, SEG_LEN),
+      new THREE.MeshStandardMaterial({ color: sType.color, roughness: 0.9 })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.03;
+    group.add(road);
+
+    // Yo'l chiziqlari
+    for (let i = -SEG_LEN/2 + 4; i < SEG_LEN/2; i += 10) {
+      const line = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.35, 5),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(0, 0.05, i);
+      group.add(line);
+    }
+
+    // Daraxtlar va tepaliklar (yo'l chetida)
+    for (let side of [-1, 1]) {
+      const tx = side * (ROAD_WIDTH / 2 + 6 + Math.random() * 14);
+      const tz = (Math.random() - 0.5) * SEG_LEN;
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35, 0.5, 3, 6),
+        new THREE.MeshStandardMaterial({ color: 0x5c3a21 })
+      );
+      trunk.position.set(tx, 1.5, tz);
+      group.add(trunk);
+
+      const leaves = new THREE.Mesh(
+        new THREE.ConeGeometry(2.4, 5.5, 7),
+        new THREE.MeshStandardMaterial({ color: 0x2e6f2e })
+      );
+      leaves.position.set(tx, 5.2, tz);
+      group.add(leaves);
+    }
+
+    group.position.z = zPos;
+    scene.add(group);
+    return group;
+  }
+
+  for (let i = 0; i < NUM_SEGS; i++) {
+    segments.push(createSegment(-i * SEG_LEN, i));
+  }
+
+  // O'yinchi mashinasi (Qizil 4x4 SUV)
+  function createSUV(colorHex) {
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.9, 4.2),
+      new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.4, metalness: 0.3 })
+    );
+    body.position.y = 0.85;
+    car.add(body);
+
+    const cabin = new THREE.Mesh(
+      new THREE.BoxGeometry(1.85, 0.8, 2.2),
+      new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.2 })
+    );
+    cabin.position.set(0, 1.6, -0.2);
+    car.add(cabin);
+
+    const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.38, 12);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+    const wPos = [[-1.1,0.48,1.3], [1.1,0.48,1.3], [-1.1,0.48,-1.3], [1.1,0.48,-1.3]];
+    const wheels = [];
+    wPos.forEach(p => {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(p[0], p[1], p[2]);
+      car.add(w);
+      wheels.push(w);
+    });
+    car.userData.wheels = wheels;
+    return car;
+  }
+
+  const player = createSUV(0xd62828);
+  player.position.set(2.5, 0, 0);
+  scene.add(player);
+
+  // Yo'ldagi boshqa transportlar (Trafik)
+  const traffic = [];
+  const trafficColors = [0x1d3557, 0xf4a261, 0x2a9d8f, 0xe9c46a, 0x6d597a, 0xffffff];
+  const lanes = [-4.2, -1.5, 1.5, 4.2];
+
+  function spawnTrafficCar(zOffset) {
+    const isTruck = Math.random() < 0.3;
+    const color = trafficColors[Math.floor(Math.random() * trafficColors.length)];
+    const mesh = isTruck ? (() => {
+      const g = new THREE.Group();
+      const cargo = new THREE.Mesh(
+        new THREE.BoxGeometry(2.3, 2.2, 5.2),
+        new THREE.MeshStandardMaterial({ color: 0xdddddd })
+      );
+      cargo.position.set(0, 1.6, 0.8);
+      g.add(cargo);
+      const cab = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 1.6, 1.8),
+        new THREE.MeshStandardMaterial({ color })
+      );
+      cab.position.set(0, 1.2, -2.5);
+      g.add(cab);
+      return g;
+    })() : createSUV(color);
+
+    const lane = lanes[Math.floor(Math.random() * lanes.length)];
+    const sameDir = lane > 0;
+    mesh.position.set(lane, 0, zOffset);
+    if (!sameDir) mesh.rotation.y = Math.PI;
+    scene.add(mesh);
+
+    return {
+      mesh,
+      speed: sameDir ? (0.25 + Math.random() * 0.25) : -(0.35 + Math.random() * 0.35),
+      sameDir
+    };
+  }
+
+  for (let i = 0; i < 9; i++) {
+    traffic.push(spawnTrafficCar(-40 - i * 32));
+  }
+
+  // Boshqaruv holati
+  const input = { left: false, right: false, gas: false, brake: false };
+  let speed = 0;
+  let camMode = 0;
+  let crashTimer = 0;
+
+  function bindBtn(id, key) {
+    const el = document.getElementById(id);
+    const start = (e) => { e.preventDefault(); input[key] = true; el.classList.add('active'); };
+    const end = (e) => { e.preventDefault(); input[key] = false; el.classList.remove('active'); };
+    el.addEventListener('touchstart', start, { passive: false });
+    el.addEventListener('touchend', end, { passive: false });
+    el.addEventListener('mousedown', start);
+    el.addEventListener('mouseup', end);
+    el.addEventListener('mouseleave', end);
+  }
+  bindBtn('left', 'left');
+  bindBtn('right', 'right');
+  bindBtn('gas', 'gas');
+  bindBtn('brake', 'brake');
+
+  document.getElementById('cam-btn').addEventListener('click', () => {
+    camMode = (camMode + 1) % 2;
+  });
+
+  // Asosiy o'yin tsikli
+  const speedEl = document.getElementById('speed');
+  const surfaceEl = document.getElementById('surface');
+  const msgEl = document.getElementById('msg');
+
+  function animate() {
+    requestAnimationFrame(animate);
+
+    if (crashTimer > 0) {
+      crashTimer--;
+      if (crashTimer === 0) {
+        msgEl.style.display = 'none';
+        player.position.x = 2.5;
+        speed = 0;
+      }
+      renderer.render(scene, camera);
+      return;
+    }
+
+    // Tezlik va tormoz
+    if (input.gas) speed = Math.min(speed + 0.018, 1.35);
+    else if (input.brake) speed = Math.max(speed - 0.04, 0);
+    else speed = Math.max(speed - 0.008, 0);
+
+    // Rul boshqaruvi
+    const steerSpeed = 0.16 * (0.4 + speed * 0.6);
+    if (input.left) {
+      player.position.x -= steerSpeed;
+      player.rotation.y = Math.min(player.rotation.y + 0.03, 0.18);
+    } else if (input.right) {
+      player.position.x += steerSpeed;
+      player.rotation.y = Math.max(player.rotation.y - 0.03, -0.18);
+    } else {
+      player.rotation.y *= 0.85;
+    }
+    player.position.x = Math.max(-ROAD_WIDTH / 2 + 1.2, Math.min(ROAD_WIDTH / 2 - 1.2, player.position.x));
+
+    // G'ildirak aylanishi
+    player.userData.wheels.forEach(w => { w.rotation.x -= speed * 0.4; });
+
+    // Yo'l bo'laklarini surish
+    segments.forEach(seg => {
+      seg.position.z += speed * 1.4;
+      if (seg.position.z > SEG_LEN) {
+        seg.position.z -= NUM_SEGS * SEG_LEN;
+      }
+      if (seg.position.z > -SEG_LEN / 2 && seg.position.z < SEG_LEN / 2) {
+        surfaceEl.textContent = "Yo‘l: " + seg.userData.surface;
+      }
+    });
+
+    // Trafik harakati va to'qnashuv
+    traffic.forEach(t => {
+      t.mesh.position.z += (speed * 1.4) - (t.speed * 1.2);
+      if (t.mesh.position.z > 25) {
+        t.mesh.position.z = -240 - Math.random() * 60;
+        const lane = lanes[Math.floor(Math.random() * lanes.length)];
+        t.sameDir = lane > 0;
+        t.mesh.position.x = lane;
+        t.mesh.rotation.y = t.sameDir ? 0 : Math.PI;
+        t.speed = t.sameDir ? (0.25 + Math.random() * 0.25) : -(0.35 + Math.random() * 0.35);
+      }
+
+      // To'qnashuvni tekshirish
+      const dx = Math.abs(player.position.x - t.mesh.position.x);
+      const dz = Math.abs(player.position.z - t.mesh.position.z);
+      if (dx < 1.9 && dz < 3.6) {
+        msgEl.style.display = 'block';
+        crashTimer = 70;
+      }
+    });
+
+    // Kamera holati
+    if (camMode === 0) {
+      camera.position.set(player.position.x * 0.7, 4.6, 8.5);
+      camera.lookAt(player.position.x * 0.5, 1.4, -12);
+    } else {
+      camera.position.set(player.position.x, 2.0, -0.5);
+      camera.lookAt(player.position.x, 1.6, -25);
+    }
+
+    speedEl.textContent = Math.round(speed * 110) + " km/s";
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  animate();
+</script>
+</body>
+</html>
